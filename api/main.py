@@ -172,6 +172,12 @@ async def upload_document(
     return applicant_document(doc)
 
 
+@app.get("/health", include_in_schema=False)
+def health() -> dict[str, str]:
+    """Liveness for the Docker health check. Says nothing about Ollama or OCR."""
+    return {"status": "ok"}
+
+
 @app.get("/", include_in_schema=False)
 def root() -> RedirectResponse:
     return RedirectResponse("/capture/")

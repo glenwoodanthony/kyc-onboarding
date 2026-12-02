@@ -48,3 +48,7 @@ uploads/
 !/synthetic/**/*.jpg
 !/synthetic/**/*.png
 !/synthetic/**/*.pdf
+
+# --- Docker: machine-specific CA certificates ---
+docker/certs/*
+!docker/certs/README.md
