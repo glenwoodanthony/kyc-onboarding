@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b5cad">
+  <meta name="color-scheme" content="light">
+  <title>Document capture</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="quality.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <h1>Verify your identity</h1>
+    <span id="net" class="net" hidden>Offline</span>
+  </header>
+
+  <main>
+    <!-- 1. Start -->
+    <section id="screen-start" class="screen">
+      <p class="lead">Take clear photos of your documents. It takes a few minutes.</p>
+      <form id="start-form" novalidate>
+        <label for="country">Country that issued your documents</label>
+        <input id="country" name="country" autocomplete="country-name" required
+               maxlength="100" placeholder="e.g. Fictionland">
+        <p id="start-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="btn primary">Start</button>
+      </form>
+    </section>
+
+    <!-- 2. Pick a document type -->
+    <section id="screen-type" class="screen" hidden>
+      <h2>Which document is it?</h2>
+      <div id="type-list" class="stack"></div>
+      <button type="button" class="btn link" data-go="status" id="type-to-status" hidden>
+        See my uploads
+      </button>
+    </section>
+
+    <!-- 3. Camera -->
+    <section id="screen-camera" class="screen" hidden>
+      <h2 id="camera-title">Photo</h2>
+      <p class="hint">Lay it flat in good light. Fill the frame with the document.</p>
+      <div class="viewer">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="frame" aria-hidden="true"></div>
+      </div>
+      <p id="camera-error" class="error" role="alert" hidden></p>
+      <button type="button" id="shoot" class="btn primary">Take photo</button>
+      <label class="btn secondary file-btn">
+        Choose a photo instead
+        <input type="file" id="file" accept="image/*" capture="environment">
+      </label>
+      <button type="button" class="btn link" data-go="type">Back</button>
+    </section>
+
+    <!-- 4. Check -->
+    <section id="screen-check" class="screen" hidden>
+      <h2>Check your photo</h2>
+      <img id="preview" class="preview" alt="The photo you just took">
+      <div id="check-result" class="notice" role="status" aria-live="polite">Checking photo quality…</div>
+      <button type="button" id="retake" class="btn secondary">Retake</button>
+      <button type="button" id="use" class="btn primary">Upload this photo</button>
+    </section>
+
+    <!-- 5. Upload -->
+    <section id="screen-upload" class="screen" hidden>
+      <h2>Uploading</h2>
+      <progress id="progress" max="100" value="0" aria-label="Upload progress"></progress>
+      <p id="upload-msg" role="status" aria-live="polite">Starting upload…</p>
+      <p id="upload-error" class="error" role="alert" hidden></p>
+      <button type="button" id="upload-retry" class="btn primary" hidden>Try again</button>
+      <button type="button" class="btn link" data-go="check" id="upload-back" hidden>Back</button>
+    </section>
+
+    <!-- 6. Status -->
+    <section id="screen-status" class="screen" hidden>
+      <h2>Your documents</h2>
+      <ul id="doc-list" class="docs" aria-live="polite"></ul>
+      <p id="status-note" class="hint">We're reading your documents. This usually takes a minute or two each, and you can add more meanwhile.</p>
+      <div id="packet-note" class="notice warn" hidden></div>
+      <button type="button" class="btn primary" data-go="type">Add another document</button>
+      <button type="button" id="start-over" class="btn link">Start a new application</button>
+    </section>
+  </main>
+</body>
+</html>

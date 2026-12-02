@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-This is an early-stage KYC (know-your-customer) onboarding project. So far it has the OCR step in `api/ocr.py`, the extraction schemas in `api/schemas.py`, the extraction model's system prompt in `prompts/system_prompt.md` and the extraction call in `api/extract.py`, each with its own tests. `scripts/` holds developer tools that aren't part of the app. The project skill `.claude/skills/synthetic-docs/` generates a second, Caribbean-style test set.
+This is an early-stage KYC (know-your-customer) onboarding project. So far it has the OCR step in `api/ocr.py`, the extraction schemas in `api/schemas.py`, the extraction model's system prompt in `prompts/system_prompt.md` the extraction call in `api/extract.py`, the HTTP API in `api/main.py` (storage in `api/storage.py`) and the capture PWA in `capture/`, each with its own tests. `scripts/` holds developer tools that aren't part of the app. The project skill `.claude/skills/synthetic-docs/` generates a second, Caribbean-style test set.
 
 ## Synthetic documents (`synthetic/ids/`)
 
@@ -16,7 +16,7 @@ This is an early-stage KYC (know-your-customer) onboarding project. So far it ha
 - **What PP-OCR does on them:** it drops spaces and misreads text while still scoring 0.95 or more. Only local damage, like the crease, gives lines below 0.90.
 - **Allowed flags:** only the two-digit-year ID has one, `EXTRACTION_INCOMPLETE`. qwen3:4b often expands `04.07.90` on every attempt; the date check rejects it and the salvage step nulls it, which is the right value but adds the flag. When the model nulls it itself, there's no flag. Which happens depends on the retry history, which small changes to the request can shift; both outcomes have been seen live.
 - **`tests/test_synthetic_ids.py`** checks that every image exists, that the expected values validate against `api/schemas.py` with exactly the expected flags, and that allowed flags are ones only `api/extract.py` sets. It doesn't run OCR or the model. Change the generator and the key together.
-- `synthetic/ocr_sample.png` (from `make_ocr_sample.py`) is separate. The `ocr` tests use it, so leave it alone. `synthetic/` holds the generated test image. The folders `capture/` and `reviewer/` are still empty placeholders. Don't assume an architecture beyond these directory names. Ask the user before deciding what goes where, and update this file as real modules appear.
+- `synthetic/ocr_sample.png` (from `make_ocr_sample.py`) is separate. The `ocr` tests use it, so leave it alone. `synthetic/` holds the generated test image. The folder `reviewer/` is still an empty placeholder. Ask the user before deciding what goes there, and update this file as real modules appear.
 
 ## Caribbean-style test set (`.claude/skills/synthetic-docs/`)
 
@@ -99,6 +99,27 @@ This is the system prompt for the extraction model. The model receives OCR text,
 - **Saved output:** `-o DIR` writes each case's extraction JSON and numbered OCR text, plus `summary.json`.
 - **Speed and exit codes:** about 1 minute a case, so all 11 take about 10 minutes. Exit 0 when every case matches, 1 when any doesn't, 2 when the answer key or an image is missing.
 - **Tests:** `tests/test_run_synthetic_script.py` stubs OCR and extraction.
+
+## HTTP API (`api/main.py`, `api/storage.py`)
+
+`uv run uvicorn api.main:app --host 127.0.0.1 --port 8765` serves the API and, at `/capture/`, the capture app (same origin, so no CORS). Port 8000 is taken on this machine by another local web server (httpd).
+
+- **Endpoints:** `POST /applications` with `{"country": ...}` gives 201 and the application. `POST /applications/{id}/documents` takes multipart `document_type` plus `file` and gives 202 with the document at `processing`. `GET /applications/{id}` gives every document's status (`processing`, `done`, `failed`) and extraction, plus `packet_flags` from `KYCPacket` once two or more are done, naming documents by id. Ids are 32 hex characters, checked by the route and again in storage.
+- **Uploads are cleaned before anything is written:** `storage.clean_image` applies the EXIF orientation, copies the pixels into a fresh RGB image and saves a JPEG, so EXIF (GPS, device), XMP and ICC are gone. A non-image gives 415, over 15 MB gives 413, and Pillow's decompression-bomb warning is an error. Starlette's spool limit is raised so an original photo stays in memory, not in a temp file.
+- **Storage is files only:** `uploads/<app_id>/application.json` plus `<doc_id>.jpg`, written atomically under one lock. `UPLOAD_DIR` overrides the root (tests use it). Extractions are stored as plain JSON, so loading never re-runs the validators.
+- **Pipeline:** one worker thread runs `ocr_image(..., use_gpu=False)` then `extract`, as `scripts/extract_image.py` does. An exception marks the document `failed` with a short message safe for the applicant; the traceback goes to the log. `EXTRACTION_FAILED` still counts as `done`. Without `OLLAMA_BASE_URL` and `STRUCTURING_MODEL` every upload ends `failed` (a missing setting raises).
+- **Retention:** `purge_expired` deletes applications more than 7 days old (`RETENTION`), at startup and hourly. A folder with an unreadable record goes by its modification time.
+- **Tests:** `tests/test_api.py` replaces the `pipeline` and `schedule` hooks in `api.main` so nothing runs OCR or a model.
+
+## Capture app (`capture/`)
+
+A plain-JS PWA with no build step: `index.html`, `app.js` (screens and API calls), `quality.js` (photo checks), `styles.css`, `sw.js`, `manifest.webmanifest`, `icon.svg` (PNG icons would be git-ignored), and `vendor/opencv.js` (OpenCV.js 4.10.0, 9.9 MB, committed).
+
+- **Flow:** country, then document type, then the rear camera (`facingMode: environment`) or a file picker, then a quality check, upload with a progress bar, and a status list that polls every 5 s backing off to 15 s. The application id is kept in `localStorage`.
+- **Capture matches the preview:** the viewer crops the video to 3:4 (`object-fit: cover`), and "Take photo" captures that same region. Photos are sent as JPEG at quality 0.85, longest side 2000 px.
+- **Quality checks:** blur is the variance of the Laplacian below 20; glare is a blown-out (>= 250) blob covering 1.5% to 35% of the frame. Calibrated at phone width on the synthetic sets: sharp documents score 1300 to 3700, the degraded and creased permits about 30 (OCR still reads them), 4 px-blurred copies 0 to 2. Glare on white paper merges with the page and isn't caught. A failed check offers Retake and "Upload anyway". OpenCV loads after the page; if it isn't ready within 5 s the check is skipped and the app says so.
+- **Slow connections:** the shell is about 30 KB. `sw.js` caches it network-first and OpenCV cache-first; `/applications` is outside its scope. Bump `VERSION` in `sw.js` when a shell file changes.
+- **Testing in a browser:** a Node Playwright script run with Chromium's fake camera (`--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`) at 390x844 drives the whole flow; the Playwright MCP server does the same from a new session. On a real phone the camera needs HTTPS: forward the port in VS Code's Ports panel with public HTTPS visibility and open that link.
 
 ## OCR (`api/ocr.py`)
 

@@ -1,0 +1,135 @@
+/* Mobile-first: one column, large touch targets (>= 56px), 18px+ text, AA contrast. */
+:root {
+  --blue: #0b5cad;
+  --blue-dark: #084a8c;
+  --ink: #1a1a1a;
+  --muted: #4a4a4a;
+  --bg: #f6f7f9;
+  --ok: #17663a;
+  --ok-bg: #e5f4ea;
+  --warn: #8a4b00;
+  --warn-bg: #fff3e0;
+  --bad: #a3261b;
+  --bad-bg: #fdecea;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  font: 18px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+  padding-top: max(14px, env(safe-area-inset-top));
+  background: var(--blue);
+  color: #fff;
+}
+.bar h1 { margin: 0; font-size: 20px; }
+.net { font-size: 14px; background: #fff; color: var(--bad); padding: 2px 8px; border-radius: 99px; }
+
+main { max-width: 560px; margin: 0 auto; padding: 16px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+
+h2 { font-size: 22px; margin: 4px 0 12px; }
+.lead { font-size: 19px; }
+.hint { color: var(--muted); }
+
+label { display: block; font-weight: 600; margin: 12px 0 6px; }
+input[type="text"], input:not([type]) {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 14px;
+  font: inherit;
+  border: 2px solid #8a8f98;
+  border-radius: var(--radius);
+  background: #fff;
+}
+input:focus-visible, .btn:focus-visible { outline: 3px solid #f5b400; outline-offset: 2px; }
+
+.stack { display: grid; gap: 10px; }
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  font: inherit;
+  font-weight: 600;
+  border-radius: var(--radius);
+  border: 2px solid transparent;
+  cursor: pointer;
+  text-align: center;
+  touch-action: manipulation;
+}
+.stack .btn { margin-top: 0; justify-content: flex-start; gap: 12px; }
+.btn.primary { background: var(--blue); color: #fff; }
+.btn.primary:active { background: var(--blue-dark); }
+.btn.secondary { background: #fff; color: var(--blue); border-color: var(--blue); }
+.btn.link { background: none; color: var(--blue); text-decoration: underline; min-height: 48px; }
+.btn[disabled] { opacity: .55; cursor: default; }
+.btn .icon { font-size: 26px; width: 32px; text-align: center; }
+
+.file-btn { position: relative; overflow: hidden; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.viewer {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  background: #000;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.viewer video { width: 100%; height: 100%; object-fit: cover; }
+.frame {
+  position: absolute;
+  inset: 18% 6%;
+  border: 3px dashed rgba(255, 255, 255, .85);
+  border-radius: 10px;
+}
+
+.preview { display: block; width: 100%; border-radius: var(--radius); background: #ddd; }
+
+.notice { margin-top: 12px; padding: 12px 14px; border-radius: var(--radius); background: #e8eef6; }
+.notice.ok { background: var(--ok-bg); color: var(--ok); }
+.notice.warn { background: var(--warn-bg); color: var(--warn); }
+.notice.bad { background: var(--bad-bg); color: var(--bad); }
+
+.error { color: var(--bad); font-weight: 600; }
+
+progress { width: 100%; height: 22px; accent-color: var(--blue); }
+
+.docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.docs li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 14px;
+  background: #fff;
+  border-radius: var(--radius);
+  border: 1px solid #d5d9e0;
+}
+.docs .name { font-weight: 600; }
+.docs .detail { display: block; font-size: 16px; color: var(--muted); font-weight: 400; }
+.pill { flex: none; font-size: 16px; font-weight: 600; padding: 4px 10px; border-radius: 99px; }
+.pill.processing { background: #e8eef6; color: var(--blue-dark); }
+.pill.done { background: var(--ok-bg); color: var(--ok); }
+.pill.review { background: var(--warn-bg); color: var(--warn); }
+.pill.failed { background: var(--bad-bg); color: var(--bad); }
+
+[hidden] { display: none !important; }
