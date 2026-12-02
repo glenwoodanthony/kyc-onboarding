@@ -1,7 +1,7 @@
-"""The HTTP API (api/main.py) and its storage (api/storage.py).
+"""The applicant-facing HTTP API (api/main.py) and its storage (api/storage.py).
 
 No OCR or model runs: the pipeline hook is replaced with a fake that returns a
-canned extraction, and background work runs inline.
+canned extraction, and background work runs inline (fixtures in conftest.py).
 """
 
 import io
@@ -13,71 +13,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from api import main, storage
-from api.schemas import DOCUMENT_MODELS, DocumentType, KYCExtraction, field_names
-
-NONE = {"value": None, "confidence": "none"}
-
-
-def extraction(document_type: DocumentType, full_name: str) -> KYCExtraction:
-    model = DOCUMENT_MODELS[document_type]
-    fields = {name: NONE for name in field_names(model)}
-    fields["full_name"] = {
-        "value": full_name,
-        "raw_text": full_name,
-        "confidence": "high",
-    }
-    return KYCExtraction.model_validate(
-        {
-            "declared_type": document_type,
-            "country": "Fictionland",
-            "document": {"document_type": document_type, **fields},
-        }
-    )
-
-
-def jpeg(size: tuple[int, int] = (40, 20), **save_args: object) -> bytes:
-    out = io.BytesIO()
-    Image.new("RGB", size, "white").save(out, "JPEG", **save_args)
-    return out.getvalue()
-
-
-@pytest.fixture
-def uploads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
-    return tmp_path
-
-
-@pytest.fixture
-def names(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    """Run the pipeline inline; the extracted name is names[document_type]."""
-    by_type: dict[str, str] = {}
-
-    def fake_pipeline(image: Path, document_type: DocumentType, country: str):
-        assert image.is_file()
-        return extraction(document_type, by_type.get(document_type, "ALEX EXAMPLE"))
-
-    monkeypatch.setattr(main, "pipeline", fake_pipeline)
-    monkeypatch.setattr(main, "schedule", lambda fn, *args: fn(*args))
-    return by_type
-
-
-@pytest.fixture
-def client(uploads: Path, names: dict[str, str]) -> TestClient:
-    return TestClient(main.app)
-
-
-def new_application(client: TestClient) -> str:
-    response = client.post("/applications", json={"country": "Fictionland"})
-    assert response.status_code == 201
-    return response.json()["id"]
-
-
-def upload(client: TestClient, app_id: str, data: bytes, doc_type: str = "passport"):
-    return client.post(
-        f"/applications/{app_id}/documents",
-        data={"document_type": doc_type},
-        files={"file": ("photo.jpg", data, "image/jpeg")},
-    )
+from api.schemas import KYCExtraction
+from api.views import MISMATCH_NOTICE, applicant_status
+from tests.api_support import extraction, jpeg, new_application, upload
 
 
 def test_create_upload_and_read_back(client: TestClient) -> None:
@@ -88,13 +26,17 @@ def test_create_upload_and_read_back(client: TestClient) -> None:
     doc = response.json()
     assert doc["status"] == "processing"
 
-    body = client.get(f"/applications/{app_id}").json()
+    response = client.get(f"/applications/{app_id}")
+    body = response.json()
     assert body["country"] == "Fictionland"
     [stored] = body["documents"]
     assert stored["id"] == doc["id"]
-    assert stored["status"] == "done"
-    assert stored["extraction"]["document"]["full_name"]["value"] == "ALEX EXAMPLE"
-    assert body["packet_flags"] == []
+    assert (stored["status"], stored["state"]) == ("done", "done")
+    assert stored["message"] == "Read successfully."
+    assert body["notices"] == []
+    # Anyone with the id can read this view, so no extracted data is in it.
+    assert "extraction" not in stored
+    assert "ALEX" not in response.text
 
 
 def test_pipeline_failure_marks_the_document_failed(
@@ -108,9 +50,9 @@ def test_pipeline_failure_marks_the_document_failed(
     upload(client, app_id, jpeg())
 
     [doc] = client.get(f"/applications/{app_id}").json()["documents"]
-    assert doc["status"] == "failed"
-    assert doc["extraction"] is None
-    assert "secret" not in doc["error"]
+    assert (doc["status"], doc["state"]) == ("failed", "failed")
+    assert doc["message"] == "We couldn't process this photo."
+    assert "secret" not in str(doc)
 
 
 def test_upload_is_stored_without_exif_and_upright(
@@ -178,18 +120,54 @@ def test_blank_country_is_rejected(client: TestClient) -> None:
     assert client.post("/applications", json={"country": ""}).status_code == 422
 
 
-def test_packet_flags_name_both_documents(
+def test_mismatch_gives_the_applicant_a_notice_but_no_names(
     client: TestClient, names: dict[str, str]
 ) -> None:
     names["passport"] = "ALEX JORDAN EXAMPLE"
     names["utility_bill"] = "MORGAN SAMPLE"
     app_id = new_application(client)
-    first = upload(client, app_id, jpeg(), "passport").json()["id"]
-    second = upload(client, app_id, jpeg(), "utility_bill").json()["id"]
+    upload(client, app_id, jpeg(), "passport")
+    upload(client, app_id, jpeg(), "utility_bill")
 
-    [flag] = client.get(f"/applications/{app_id}").json()["packet_flags"]
-    assert flag["code"] == "NAME_MISMATCH"
-    assert flag["document_ids"] == [first, second]
+    response = client.get(f"/applications/{app_id}")
+    assert response.json()["notices"] == [MISMATCH_NOTICE]
+    assert "packet_flags" not in response.json()
+    assert "MORGAN" not in response.text
+    assert "ALEX" not in response.text
+
+
+def _record(status: storage.DocumentStatus, *codes: str) -> storage.DocumentRecord:
+    flags = [{"code": c, "message": f"secret detail for {c}"} for c in codes]
+    done = status == "done"
+    return storage.DocumentRecord(
+        id=storage.new_id(),
+        document_type="passport",
+        status=status,
+        uploaded_at=datetime.now(UTC),
+        extraction=extraction("passport", "ALEX", flags).model_dump(mode="json")
+        if done
+        else None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("record", "state", "message"),
+    [
+        (_record("processing"), "processing", "This can take a minute or two."),
+        (_record("done"), "done", "Read successfully."),
+        (_record("done", "EXTRACTION_FAILED"), "failed", "We couldn't read it."),
+        (_record("done", "DOCUMENT_TYPE_MISMATCH"), "review", "look like a passport"),
+        (_record("done", "PROMPT_INJECTION_SUSPECTED"), "review", "Our team will"),
+        (_record("done", "EXTRACTION_INCOMPLETE"), "review", "Our team will"),
+    ],
+)
+def test_applicant_status_follows_the_flags(
+    record: storage.DocumentRecord, state: str, message: str
+) -> None:
+    got_state, got_message = applicant_status(record)
+    assert got_state == state
+    assert message in got_message
+    assert "secret" not in got_message
 
 
 def test_purge_removes_only_expired_applications(uploads: Path) -> None:

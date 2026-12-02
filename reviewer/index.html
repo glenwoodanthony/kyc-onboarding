@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Reviewer dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a href="#/" class="brand">KYC review</a>
+    <div id="who" class="who" hidden>
+      <span id="who-name"></span>
+      <button type="button" id="logout" class="btn small ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Sign in -->
+    <section id="view-login" class="view narrow" hidden>
+      <h1>Sign in</h1>
+      <form id="login-form" novalidate>
+        <label for="username">Username</label>
+        <input id="username" autocomplete="username" required maxlength="100">
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required maxlength="1000">
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <button type="submit" class="btn primary">Sign in</button>
+      </form>
+    </section>
+
+    <!-- Queue -->
+    <section id="view-queue" class="view" hidden>
+      <div class="queue-head">
+        <h1>Applications</h1>
+        <button type="button" id="refresh" class="btn small">Refresh</button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Filter applications">
+        <button type="button" role="tab" data-filter="attention" aria-selected="true">Needs attention <span class="count"></span></button>
+        <button type="button" role="tab" data-filter="undecided" aria-selected="false">Undecided <span class="count"></span></button>
+        <button type="button" role="tab" data-filter="decided" aria-selected="false">Decided <span class="count"></span></button>
+        <button type="button" role="tab" data-filter="all" aria-selected="false">All <span class="count"></span></button>
+      </div>
+      <table class="queue">
+        <thead>
+          <tr><th>Created</th><th>Country</th><th>Documents</th><th>Needs attention</th><th>Decision</th><th>Deleted in</th></tr>
+        </thead>
+        <tbody id="queue-body"></tbody>
+      </table>
+      <p id="queue-empty" class="muted" hidden>Nothing here.</p>
+    </section>
+
+    <!-- One application -->
+    <section id="view-app" class="view" hidden>
+      <p><a href="#/">← All applications</a></p>
+      <div class="app-head">
+        <div>
+          <h1 id="app-title">Application</h1>
+          <p id="app-meta" class="muted"></p>
+        </div>
+      </div>
+      <div id="packet-flags"></div>
+      <div id="documents"></div>
+
+      <section class="decision card" aria-labelledby="decision-title">
+        <h2 id="decision-title">Decision</h2>
+        <form id="decision-form" novalidate>
+          <fieldset class="outcomes">
+            <legend class="sr-only">Outcome</legend>
+            <label><input type="radio" name="outcome" value="approve"> Approve</label>
+            <label><input type="radio" name="outcome" value="request_document"> Request another document</label>
+            <label><input type="radio" name="outcome" value="reject"> Reject</label>
+          </fieldset>
+          <label for="reason">Reason (the applicant doesn't see this)</label>
+          <textarea id="reason" rows="3" maxlength="1000" required></textarea>
+          <p id="decision-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="btn primary">Record decision</button>
+        </form>
+        <h3>History</h3>
+        <ol id="history" class="history"></ol>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="zoom" aria-label="Document image">
+    <form method="dialog"><button class="btn small">Close</button></form>
+    <img id="zoom-img" alt="">
+  </dialog>
+</body>
+</html>

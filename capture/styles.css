@@ -133,3 +133,7 @@ progress { width: 100%; height: 22px; accent-color: var(--blue); }
 .pill.failed { background: var(--bad-bg); color: var(--bad); }
 
 [hidden] { display: none !important; }
+
+/* Headings get focus programmatically on each screen change, for screen readers;
+   that focus needs no visible ring. */
+h2[tabindex="-1"]:focus { outline: none; }

@@ -1,12 +1,13 @@
-"""HTTP API for the capture app: create an application, upload documents, read results.
+"""HTTP API: the applicant side for the capture app, and the staff side for reviewers.
 
-    uv run uvicorn api.main:app --host 0.0.0.0 --port 8000
+    uv run uvicorn api.main:app --host 127.0.0.1 --port 8765
 
 - POST /applications                    {"country": ...} -> 201, the new application
 - POST /applications/{id}/documents     multipart document_type + file -> 202
-- GET  /applications/{id}               the application, each document's status and
-                                        extraction, and cross-document packet flags
-- /capture/                             the capture PWA (capture/), same origin
+- GET  /applications/{id}               each document's status and a plain message
+                                        (api.views.applicant_view: no extracted data)
+- /staff/...                            the reviewer API, behind login (api.reviewer)
+- /capture/, /reviewer/                 the two web apps, same origin
 
 Each upload is cleaned (api.storage.clean_image: EXIF and other metadata removed)
 before anything is written, then OCR and extraction run on one background worker.
@@ -26,15 +27,22 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.formparsers import MultiPartParser
 
-from api import storage
-from api.schemas import DocumentType, FlagCode, KYCExtraction, KYCPacket
+from api import reviewer, storage
+from api.schemas import DocumentType, KYCExtraction
+from api.views import (
+    ApplicantDocument,
+    ApplicantView,
+    applicant_document,
+    applicant_view,
+)
 
 logger = logging.getLogger(__name__)
 
 CAPTURE_DIR = storage.ROOT / "capture"
+REVIEWER_DIR = storage.ROOT / "reviewer"
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 # How often the retention sweep runs while the server is up.
@@ -115,45 +123,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="KYC onboarding", lifespan=lifespan)
+app.include_router(reviewer.router)
 
 
 class NewApplication(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     country: Annotated[str, Field(min_length=1, max_length=100)]
-
-
-class PacketFlag(BaseModel):
-    code: FlagCode
-    message: str
-    document_ids: list[str]
-
-
-class ApplicationView(storage.Application):
-    # Cross-document checks (name and date-of-birth mismatches) over the documents
-    # that have been extracted so far.
-    packet_flags: list[PacketFlag] = Field(default_factory=list)
-
-
-def _packet_flags(application: storage.Application) -> list[PacketFlag]:
-    done = [d for d in application.documents if d.status == "done" and d.extraction]
-    if len(done) < 2:
-        return []
-    try:
-        packet = KYCPacket.model_validate(
-            {"documents": [d.extraction["document"] for d in done if d.extraction]}
-        )
-    except ValidationError:
-        logger.exception("couldn't build a packet for application %s", application.id)
-        return []
-    return [
-        PacketFlag(
-            code=f.code,
-            message=f.message,
-            document_ids=[done[i].id for i in f.documents],
-        )
-        for f in packet.flags
-    ]
 
 
 def _get_or_404(app_id: str) -> storage.Application:
@@ -164,16 +140,13 @@ def _get_or_404(app_id: str) -> storage.Application:
 
 
 @app.post("/applications", status_code=201)
-def create_application(body: NewApplication) -> storage.Application:
-    return storage.create_application(body.country.strip())
+def create_application(body: NewApplication) -> ApplicantView:
+    return applicant_view(storage.create_application(body.country.strip()))
 
 
 @app.get("/applications/{app_id}")
-def get_application(app_id: AppId) -> ApplicationView:
-    application = _get_or_404(app_id)
-    return ApplicationView(
-        **application.model_dump(), packet_flags=_packet_flags(application)
-    )
+def get_application(app_id: AppId) -> ApplicantView:
+    return applicant_view(_get_or_404(app_id))
 
 
 @app.post("/applications/{app_id}/documents", status_code=202)
@@ -181,7 +154,7 @@ async def upload_document(
     app_id: AppId,
     document_type: Annotated[DocumentType, Form()],
     file: Annotated[UploadFile, File()],
-) -> storage.DocumentRecord:
+) -> ApplicantDocument:
     application = _get_or_404(app_id)
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
@@ -196,7 +169,7 @@ async def upload_document(
     if doc is None:  # purged between the check and the write
         raise HTTPException(404, "application not found")
     schedule(process_document, app_id, doc.id, document_type, application.country)
-    return doc
+    return applicant_document(doc)
 
 
 @app.get("/", include_in_schema=False)
@@ -205,3 +178,4 @@ def root() -> RedirectResponse:
 
 
 app.mount("/capture", StaticFiles(directory=CAPTURE_DIR, html=True), name="capture")
+app.mount("/reviewer", StaticFiles(directory=REVIEWER_DIR, html=True), name="reviewer")
