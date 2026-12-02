@@ -132,6 +132,17 @@ A plain-JS staff page at `/reviewer/` (desktop-first) over a staff API at `/staf
 - **Decisions** are appended to `application.json` with the reviewer and time; the last is current, earlier ones are history. They're deleted with the application after 7 days, like everything else.
 - **Trying it without Ollama:** seed `uploads/`-style data under a scratch `UPLOAD_DIR` by calling `api.storage` with synthetic images and extractions built from the answer keys, and point `REVIEWERS_FILE` at a scratch file. That's how the dashboard was checked with Playwright at 1280x800.
 
+## Docker Compose (`compose.yaml`, `Dockerfile`)
+
+`docker compose up -d` runs three services; the README has the user-facing guide.
+
+- **`api`:** built from `Dockerfile` (python:3.12-slim-bookworm, uv from its image, `uv sync --frozen --no-dev --group ocr-cpu`). It runs as uid 10001 and publishes only on `127.0.0.1:8765`. `ocr-cpu` holds PyPI `paddlepaddle` plus `paddleocr` (no CUDA, no VL); `[tool.uv] conflicts` keeps it apart from `ocr`. The PP-OCR models are downloaded at build time into `~/.paddlex`, and the `paddlex-models` volume is seeded from them. `uploads` is a named volume at `/data/uploads`, and `./secrets` is mounted read-only for `REVIEWERS_FILE`. The health check calls `GET /health`.
+- **`ollama`:** CPU by default; `compose.gpu.yaml` adds the NVIDIA reservation. Compose can't fall back on its own, so GPU is opt-in. `OLLAMA_CONTEXT_LENGTH` defaults to 8192. The port isn't published, because the native Windows Ollama uses 11434.
+- **`ollama-pull`:** a one-shot `ollama pull $STRUCTURING_MODEL`; `api` waits for it to finish.
+- **Settings:** compose passes named variables only (`STRUCTURING_MODEL`, `SESSION_SECRET`), interpolated from the shell or `.env`, never `env_file`, so nothing else in `.env` reaches the container. `OLLAMA_BASE_URL` is fixed to the service. `tests/test_docker.py` pins this.
+- **Build context:** `.dockerignore` is an allowlist, so `.env`, `secrets/`, `uploads/` and `synthetic/` never reach the daemon. A test pins it.
+- **HTTPS interception:** this machine's AVG re-signs HTTPS. `docker/certs/*.crt` (git-ignored) are trusted by the image at build time and by Ollama at runtime (`SSL_CERT_DIR`).
+
 ## OCR (`api/ocr.py`)
 
 `ocr_image(path, *, use_gpu=True) -> OcrResult(markdown, lines, engine)`. Each `Line` has `text`, `confidence` (0–1 or None) and `bbox` (x0, y0, x1, y1). `use_gpu=False` skips VL and goes straight to PP-OCR.

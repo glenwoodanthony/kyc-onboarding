@@ -1,0 +1,15 @@
+# Allowlist: the build context gets only what the image needs. Everything else,
+# including .env, secrets/, uploads/ (real identity documents), synthetic/ and
+# .venv, never reaches the Docker daemon.
+*
+!pyproject.toml
+!uv.lock
+!api/
+!prompts/
+!capture/
+!reviewer/
+!scripts/add_reviewer.py
+!docker/certs/
+
+**/__pycache__
+**/*.pyc

@@ -36,6 +36,16 @@ ocr = [
     # deps). Matches the version Paddle's Linux build pins. api/ocr.py puts its DLLs on PATH.
     "nvidia-cudnn-cu12==9.5.1.17; sys_platform == 'win32'",
 ]
+# PP-OCR on CPU only, for the Docker image (no CUDA, no PaddleOCR-VL). Same Paddle
+# version as `ocr`, from PyPI.
+ocr-cpu = [
+    "paddlepaddle==3.2.1",
+    "paddleocr>=3.7.0",
+]
+
+[tool.uv]
+# Both install the `paddle` module; never in one environment.
+conflicts = [[{ group = "ocr" }, { group = "ocr-cpu" }]]
 
 # paddlepaddle-gpu isn't on PyPI. `explicit` means only packages pinned below come from here.
 [[tool.uv.index]]
