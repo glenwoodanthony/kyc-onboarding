@@ -43,6 +43,7 @@ _ID_RE = re.compile(ID_PATTERN)
 JPEG_QUALITY = 92
 
 DocumentStatus = Literal["processing", "done", "failed"]
+Outcome = Literal["approve", "reject", "request_document"]
 
 _lock = threading.Lock()
 
@@ -65,6 +66,15 @@ class DocumentRecord(BaseModel):
     extraction: dict[str, Any] | None = None
 
 
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: Outcome
+    reason: str
+    reviewer: str
+    decided_at: datetime
+
+
 class Application(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -72,6 +82,13 @@ class Application(BaseModel):
     country: str
     created_at: datetime
     documents: list[DocumentRecord] = []
+    # Reviewer decisions, oldest first; the last is the current one. Deleted with
+    # the application, like everything else here.
+    decisions: list[Decision] = []
+
+    @property
+    def expires_at(self) -> datetime:
+        return self.created_at + RETENTION
 
 
 def upload_root() -> Path:
@@ -128,6 +145,24 @@ def create_application(country: str, *, now: datetime | None = None) -> Applicat
 def load_application(app_id: str) -> Application | None:
     with _lock:
         return _load(app_id)
+
+
+def list_applications() -> list[Application]:
+    """Every readable application, in no particular order."""
+    with _lock:
+        loaded = (_load(folder.name) for folder in _applications())
+        return [app for app in loaded if app is not None]
+
+
+def add_decision(app_id: str, decision: Decision) -> Application | None:
+    """Append a reviewer decision. None if there's no such application."""
+    with _lock:
+        app = _load(app_id)
+        if app is None:
+            return None
+        app.decisions.append(decision)
+        _save(app)
+        return app
 
 
 def add_document(

@@ -5,7 +5,7 @@
  * this worker's scope and always go to the network. Bump VERSION when a file
  * changes, so phones drop the old copies.
  */
-const VERSION = "capture-v1";
+const VERSION = "capture-v3";
 const SHELL = [
   "./",
   "index.html",

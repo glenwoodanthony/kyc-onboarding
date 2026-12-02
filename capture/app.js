@@ -328,34 +328,26 @@
 
   // --- 6. status -------------------------------------------------------------
 
-  function describe(doc) {
-    if (doc.status === "processing") return ["processing", "Reading…", "This can take a minute or two."];
-    if (doc.status === "failed") return ["failed", "Problem", doc.error || "Please upload it again."];
-    const codes = ((doc.extraction && doc.extraction.document.flags) || []).map(function (f) { return f.code; });
-    if (codes.includes("EXTRACTION_FAILED")) return ["failed", "Unreadable", "We couldn't read it. Try a clearer photo."];
-    if (codes.includes("DOCUMENT_TYPE_MISMATCH")) return ["review", "Check", "This doesn't look like a " + LABELS[doc.document_type].toLowerCase() + "."];
-    if (codes.includes("DOCUMENT_EXPIRED")) return ["review", "Expired", "This document has expired."];
-    if (codes.length) return ["review", "Received", "Our team will review it."];
-    return ["done", "Done", "Read successfully."];
-  }
+  // The server decides state and message (api/views.py applicant_status); the
+  // applicant never receives extracted data.
+  const PILLS = { processing: "Reading…", done: "Done", review: "Received", failed: "Problem" };
 
   function render(app) {
     const list = $("doc-list");
     list.replaceChildren();
     app.documents.forEach(function (doc) {
-      const d = describe(doc);
       const item = document.createElement("li");
-      item.dataset.status = d[0];
+      item.dataset.status = doc.state;
       const name = document.createElement("span");
       name.className = "name";
       name.textContent = LABELS[doc.document_type] || doc.document_type;
       const detail = document.createElement("span");
       detail.className = "detail";
-      detail.textContent = d[2];
+      detail.textContent = doc.message;
       name.appendChild(detail);
       const pill = document.createElement("span");
-      pill.className = "pill " + d[0];
-      pill.textContent = d[1];
+      pill.className = "pill " + doc.state;
+      pill.textContent = PILLS[doc.state] || doc.state;
       item.append(name, pill);
       list.appendChild(item);
     });
@@ -366,13 +358,9 @@
     }
     const busy = app.documents.some(function (d) { return d.status === "processing"; });
     $("status-note").hidden = !busy;
-    const mismatch = (app.packet_flags || []).some(function (f) {
-      return f.code === "NAME_MISMATCH" || f.code === "DOB_MISMATCH";
-    });
-    $("packet-note").hidden = !mismatch;
-    $("packet-note").textContent = mismatch
-      ? "The details on your documents don't all match. If your name has changed, our team may ask for proof such as a marriage certificate."
-      : "";
+    const notices = app.notices || [];
+    $("packet-note").hidden = !notices.length;
+    $("packet-note").textContent = notices.join(" ");
     $("type-to-status").hidden = !app.documents.length;
     return busy;
   }
